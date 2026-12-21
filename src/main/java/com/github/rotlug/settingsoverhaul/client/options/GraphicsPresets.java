@@ -1,0 +1,116 @@
+package com.github.rotlug.settingsoverhaul.client.options;
+
+import com.github.rotlug.settingsoverhaul.compat.lambdynlights.DynamicLightsSetting;
+import com.github.rotlug.settingsoverhaul.compat.polytone.GodraysSettings;
+import com.github.rotlug.settingsoverhaul.compat.sodium.SodiumSetting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.Options;
+import net.neoforged.fml.ModList;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+public final class GraphicsPresets {
+    private static final Object ANY = new Object();
+    private static final Object DEFAULT = new Object();
+
+    public enum Preset {
+        POTATO, LOW, MEDIUM, HIGH;
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    private record Knob(Supplier<Object> current, Consumer<Object> set, Supplier<Object> defaultValue, Object[] targets) {
+        Object target(Preset preset) {
+            Object target = targets[preset.ordinal()];
+            return target == DEFAULT ? defaultValue.get() : target;
+        }
+
+        boolean matches(Preset preset) {
+            Object target = target(preset);
+            if (target == ANY) return true;
+            Object value = current.get();
+            if (value instanceof Enum<?> e && target instanceof String name) return e.name().equals(name);
+            return Objects.equals(value, target);
+        }
+
+        void apply(Preset preset) {
+            Object target = target(preset);
+            if (target == ANY || target == null || matches(preset)) return;
+            set.accept(target);
+        }
+    }
+
+    @Nullable
+    public static Preset current() {
+        List<Knob> knobs = knobs();
+        for (Preset preset : Preset.values()) {
+            if (knobs.stream().allMatch(knob -> knob.matches(preset))) return preset;
+        }
+        return null;
+    }
+
+    public static void apply(Preset preset) {
+        for (Knob knob : knobs()) knob.apply(preset);
+        if (SettingsScreen.useSodium()) SodiumSetting.apply();
+        Options options = Minecraft.getInstance().options;
+        options.save();
+        if (Minecraft.getInstance().levelRenderer != null && Minecraft.getInstance().level != null) {
+            Minecraft.getInstance().levelRenderer.allChanged();
+        }
+    }
+
+    private static List<Knob> knobs() {
+        Options o = Minecraft.getInstance().options;
+        List<Knob> knobs = new ArrayList<>();
+        boolean sodium = SettingsScreen.useSodium();
+        option(knobs, sodium, "sodium:general.render_distance", o.renderDistance(), 4, 6, 8, DEFAULT);
+        option(knobs, sodium, "sodium:general.simulation_distance", o.simulationDistance(), 5, 5, 6, DEFAULT);
+        option(knobs, sodium, "sodium:quality.graphics", o.graphicsMode(), "FAST", "FAST", "FANCY", DEFAULT);
+        option(knobs, sodium, "sodium:quality.ao", o.ambientOcclusion(), false, true, true, DEFAULT);
+        option(knobs, sodium, "sodium:quality.clouds", o.cloudStatus(), "OFF", "FAST", DEFAULT, DEFAULT);
+        option(knobs, sodium, "sodium:quality.particles", o.particles(), "DECREASED", DEFAULT, DEFAULT, DEFAULT);
+        option(knobs, sodium, "sodium:quality.entity_shadows", o.entityShadows(), false, DEFAULT, DEFAULT, DEFAULT);
+        option(knobs, sodium, "sodium:quality.mipmap_levels", o.mipmapLevels(), 0, ANY, ANY, DEFAULT);
+        if (ModList.get().isLoaded("polytone")) {
+            knobs.add(new Knob(GodraysSettings::enabled, value -> GodraysSettings.setEnabled((Boolean) value), () -> true, new Object[]{false, false, false, DEFAULT}));
+        }
+        if (ModList.get().isLoaded("lambdynlights") && DynamicLightsSetting.modeName() != null) {
+            knobs.add(new Knob(DynamicLightsSetting::modeName, value -> DynamicLightsSetting.setMode((String) value), () -> "FANCY", new Object[]{"OFF", "FAST", DEFAULT, DEFAULT}));
+        }
+        return knobs;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void option(List<Knob> knobs, boolean sodium, String sodiumId, OptionInstance<?> option, Object... targets) {
+        OptionInstance<Object> vanilla = (OptionInstance<Object>) option;
+        if (sodium && SodiumSetting.get(sodiumId) != null) {
+            knobs.add(new Knob(() -> SodiumSetting.get(sodiumId), value -> SodiumSetting.set(sodiumId, resolve(SodiumSetting.get(sodiumId), value)),
+                    () -> PackDefaults.value(vanilla).map(GraphicsPresets::plain).orElseGet(() -> plain(SodiumSetting.defaultOf(sodiumId))), targets));
+            return;
+        }
+        knobs.add(new Knob(vanilla::get, value -> vanilla.set(resolve(vanilla.get(), value)),
+                () -> PackDefaults.value(vanilla).map(GraphicsPresets::plain).orElse(ANY), targets));
+    }
+
+    @Nullable
+    private static Object plain(@Nullable Object value) {
+        return value instanceof Enum<?> e ? e.name() : value;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static Object resolve(@Nullable Object current, Object target) {
+        if (current instanceof Enum<?> e && target instanceof String name) {
+            return Enum.valueOf((Class) e.getDeclaringClass(), name);
+        }
+        return target;
+    }
+}

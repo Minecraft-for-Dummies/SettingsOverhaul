@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.github.rotlug.settingsoverhaul.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "com.github.rotlug.settingsoverhaul.mixin.SettingsOverhaulMixinPlugin",
+  "mixins": [],
+  "client": [
+    "controlify.SettingsScreenSnapMixin",
+    "minecraft.client.OptionInstanceAccessor",
+    "minecraft.client.OptionsNameCaptureMixin",
+    "minecraft.client.OptionsScreenAccessor",
+    "minecraft.client.PackAccessor",
+    "polytone.ConfigsManagerAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
